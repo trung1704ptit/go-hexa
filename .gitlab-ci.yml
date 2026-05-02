@@ -1,0 +1,53 @@
+stages:
+  - lint
+  - test
+  - build
+
+variables:
+  GO_VERSION: "1.26"
+
+default:
+  image: golang:${GO_VERSION}
+
+cache:
+  paths:
+    - .cache/go-mod
+    - .cache/go-build
+
+before_script:
+  - mkdir -p .cache/go-mod .cache/go-build
+  - go env -w GOMODCACHE=${CI_PROJECT_DIR}/.cache/go-mod
+  - go env -w GOCACHE=${CI_PROJECT_DIR}/.cache/go-build
+  - go mod download
+
+lint:
+  stage: lint
+  image: golangci/golangci-lint:v1.61-alpine
+  script:
+    - golangci-lint run ./...
+
+test:
+  stage: test
+  script:
+    - go test ./... -race -count=1 -coverprofile=coverage.out
+    - go tool cover -func=coverage.out | tail -n 1
+  artifacts:
+    paths:
+      - coverage.out
+    expire_in: 7 days
+
+# Optional: enable when golangci-lint is configured in repo (.golangci.yml)
+# lint:
+#   stage: test
+#   image: golangci/golangci-lint:v1.61-alpine
+#   script:
+#     - golangci-lint run
+
+build:
+  stage: build
+  script:
+    - go build -o bin/api ./cmd/api
+  artifacts:
+    paths:
+      - bin/api
+    expire_in: 1 week

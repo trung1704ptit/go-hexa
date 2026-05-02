@@ -1,0 +1,8 @@
+/bin/
+tmp/
+*.exe
+*.test
+.env
+.DS_Store
+coverage.out
+.cache/

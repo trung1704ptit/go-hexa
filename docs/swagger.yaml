@@ -1,0 +1,150 @@
+basePath: /
+definitions:
+  go-hexa_internal_adapters_http_dto.CreateUserRequest:
+    properties:
+      email:
+        type: string
+      name:
+        type: string
+    type: object
+  go-hexa_internal_adapters_http_dto.ErrorResponse:
+    properties:
+      error:
+        type: string
+    type: object
+  go-hexa_internal_adapters_http_dto.HealthResponse:
+    properties:
+      status:
+        type: string
+    type: object
+  go-hexa_internal_adapters_http_dto.UserListResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/go-hexa_internal_adapters_http_dto.UserResponse'
+        type: array
+    type: object
+  go-hexa_internal_adapters_http_dto.UserResponse:
+    properties:
+      created_at:
+        type: string
+      email:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      updated_at:
+        type: string
+    type: object
+host: localhost:8080
+info:
+  contact: {}
+  description: REST API with Gin, PostgreSQL, and Redis. Interactive docs live at
+    /swagger/index.html.
+  title: go-hexa API
+  version: "1.0"
+paths:
+  /api/v1/users:
+    get:
+      description: Returns users with optional limit and offset pagination.
+      parameters:
+      - description: Page size
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/go-hexa_internal_adapters_http_dto.UserListResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/go-hexa_internal_adapters_http_dto.ErrorResponse'
+      summary: List users
+      tags:
+      - users
+    post:
+      consumes:
+      - application/json
+      description: Creates a user with email and name.
+      parameters:
+      - description: Payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/go-hexa_internal_adapters_http_dto.CreateUserRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/go-hexa_internal_adapters_http_dto.UserResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/go-hexa_internal_adapters_http_dto.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/go-hexa_internal_adapters_http_dto.ErrorResponse'
+      summary: Create user
+      tags:
+      - users
+  /api/v1/users/{id}:
+    get:
+      description: Returns a single user by UUID.
+      parameters:
+      - description: User ID (UUID)
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/go-hexa_internal_adapters_http_dto.UserResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/go-hexa_internal_adapters_http_dto.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/go-hexa_internal_adapters_http_dto.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/go-hexa_internal_adapters_http_dto.ErrorResponse'
+      summary: Get user by ID
+      tags:
+      - users
+  /health:
+    get:
+      description: Returns 200 when the process is up (liveness).
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/go-hexa_internal_adapters_http_dto.HealthResponse'
+      summary: Health check
+      tags:
+      - system
+schemes:
+- http
+- https
+swagger: "2.0"
