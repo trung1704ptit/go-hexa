@@ -49,7 +49,7 @@ func (h *UserHandler) Create(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not create user"})
 		return
 	}
-	c.JSON(http.StatusCreated, dto.UserFromDomain(u))
+	c.JSON(http.StatusCreated, dto.ToUserResponse(u))
 }
 
 // GetByID handles GET /users/:id.
@@ -79,7 +79,7 @@ func (h *UserHandler) GetByID(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not load user"})
 		return
 	}
-	c.JSON(http.StatusOK, dto.UserFromDomain(u))
+	c.JSON(http.StatusOK, dto.ToUserResponse(u))
 }
 
 // List handles GET /users?limit=&offset=.
@@ -101,5 +101,5 @@ func (h *UserHandler) List(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not list users"})
 		return
 	}
-	c.JSON(http.StatusOK, dto.UserListResponse{Items: dto.UsersFromDomain(users)})
+	c.JSON(http.StatusOK, dto.UserListResponse{Items: dto.ToUserResponses(users)})
 }

@@ -19,12 +19,7 @@ import (
 	"time"
 
 	"go-hexa/config"
-	rediscache "go-hexa/internal/adapters/cache/redis"
-	"go-hexa/internal/adapters/db/postgres"
-	httpadapter "go-hexa/internal/adapters/http"
-	"go-hexa/internal/adapters/http/handler"
-	"go-hexa/internal/adapters/http/routes"
-	"go-hexa/internal/application/user"
+	bootstrap "go-hexa/internal/bootstrap"
 	"go-hexa/pkg/logger"
 
 	"github.com/joho/godotenv"
@@ -43,36 +38,19 @@ func main() {
 	log := logger.New("[" + cfg.AppName + "]")
 
 	ctx := context.Background()
-	pool, err := postgres.NewPool(ctx, cfg.Postgres)
+	rt, err := bootstrap.Build(ctx, cfg)
 	if err != nil {
-		log.Fatalf("postgres: %v", err)
+		log.Fatalf("bootstrap: %v", err)
 	}
-	defer pool.Close()
-
-	redisClient, err := rediscache.New(cfg.Redis)
-	if err != nil {
-		log.Fatalf("redis: %v", err)
-	}
-	defer redisClient.Close()
-
-	userRepo := postgres.NewUserRepository(pool)
-	userUsecase := user.NewUserUsecase(userRepo, redisClient)
-	userH := handler.NewUserHandler(userUsecase)
-
-	srv := &http.Server{
-		Addr: ":" + cfg.HTTPPort,
-		Handler: httpadapter.NewRouter(routes.HTTPHandlers{
-			User: userH,
-		}),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}
+	defer func() {
+		if err := rt.Close(); err != nil {
+			log.Printf("close resources: %v", err)
+		}
+	}()
 
 	go func() {
-		log.Printf("listening on %s", srv.Addr)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Printf("listening on %s", rt.Server.Addr)
+		if err := rt.Server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("http: %v", err)
 		}
 	}()
@@ -83,7 +61,7 @@ func main() {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
+	if err := rt.Server.Shutdown(shutdownCtx); err != nil {
 		log.Printf("shutdown: %v", err)
 	}
 }

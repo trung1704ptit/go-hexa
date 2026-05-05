@@ -13,7 +13,7 @@ help:
 	@echo "  run            - build and run ./bin/api (same env as below)"
 	@echo "  dev            - hot reload with air (needs: make install-air)"
 	@echo "  feature name=x - scaffold a feature (scripts/new-feature.sh)"
-	@echo "  swagger-gen      - regenerate OpenAPI/Swagger docs (docs/)"
+	@echo "  swagger-gen    - regenerate OpenAPI/Swagger docs (docs/)"
 	@echo "  build test lint fmt tidy migrate-up migrate-down docker-up docker-down docker-build clean install-air"
 
 feature:

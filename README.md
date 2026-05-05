@@ -2,7 +2,7 @@
 
 A Go REST API skeleton organized as **hexagonal architecture** (ports and adapters): domain and application logic stay independent from HTTP, PostgreSQL, and Redis. Use it as a template for services where you want clear boundaries, testable use cases, and swappable infrastructure.
 
-**Stack:** Go 1.26, [Gin](https://github.com/gin-gonic/gin), [pgx](https://github.com/jackc/pgx) / PostgreSQL, [Redis](https://github.com/redis/go-redis), [swag](https://github.com/swaggo/swag) / [gin-swagger](https://github.com/swaggo/gin-swagger) for OpenAPI, optional [Air](https://github.com/air-verse/air) for live reload.
+**Stack:** Go 1.26, [Gin](https://github.com/gin-gonic/gin), [GORM](https://gorm.io/) / PostgreSQL, SQL migrations via [golang-migrate](https://github.com/golang-migrate/migrate), [Redis](https://github.com/redis/go-redis), [swag](https://github.com/swaggo/swag) / [gin-swagger](https://github.com/swaggo/gin-swagger) for OpenAPI, optional [Air](https://github.com/air-verse/air) for live reload.
 
 ---
 
@@ -36,9 +36,10 @@ Clients → HTTP adapter → Application → Ports ← Adapters (Postgres, Redis
 ```
 go-hexa/
 ├── docs/                 # OpenAPI: generated docs.go, swagger.json / .yaml; images/ for diagrams
-├── cmd/api/              # Entrypoint: wiring, @title metadata for swag, `_` import of docs
+├── cmd/api/              # API entrypoint: wiring, @title metadata for swag, `_` import of docs
 ├── config/               # Environment-based configuration
 ├── internal/
+│   ├── app/              # Bootstrap/wiring runtime (composition root internals)
 │   ├── domain/           # Domain models
 │   ├── ports/            # Repository / cache interfaces + shared errors
 │   ├── application/      # Feature packages (e.g. user) — *Usecase types and use-case methods
@@ -46,7 +47,6 @@ go-hexa/
 │       ├── http/         # Router, middleware, handlers, DTOs, routes
 │       ├── db/postgres/
 │       └── cache/redis/
-├── migrations/           # SQL migrations (golang-migrate)
 ├── pkg/                  # Small shared helpers (logger, httputil)
 ├── scripts/              # new-feature.sh — vertical-slice scaffolding
 ├── docker-compose.yml
@@ -84,18 +84,16 @@ Run `make help` for the short list. Common targets:
 | `make fmt` | `gofmt` + `go fmt`. |
 | `make tidy` | `go mod tidy`. |
 | `make lint` | `golangci-lint run` (tool must be installed). |
-| `make migrate-up` | Apply migrations (`DATABASE_URL` defaults to local `app/app` DB; override if needed). |
-| `make migrate-down` | Roll back one migration step. |
+| `make migrate-up` | Apply SQL migrations from `migrations/` using `golang-migrate` CLI. |
+| `make migrate-down` | Roll back one migration step using `golang-migrate` CLI. |
 | `make docker-up` | Start **postgres** and **redis** in the background (`docker compose up -d postgres redis`). |
 | `make docker-down` | `docker compose down`. |
 | `make docker-build` | Build the **api** image (`docker compose build api`). |
 | `make clean` | Remove `bin/`. |
-| `make feature name=<snake_case>` | Scaffold a new vertical slice (domain, ports, app, postgres repo, DTO, handler, routes) and patch `routes.go` / `main.go`. Example: `make feature name=payment`. |
+| `make feature name=<snake_case>` | Scaffold a new vertical slice (domain, ports, app, postgres repo, DTO, handler, routes) and patch `routes.go` / `internal/app/bootstrap.go`. Example: `make feature name=payment`. |
 | `make swagger-gen` | Regenerate `docs/` from swag comments (`docs.go`, `swagger.json`, `swagger.yaml`). Run after changing API annotations. |
 
 **Typical local flow:** `make docker-up` → `make migrate-up` → `make run`.
-
-**Database URL for migrate:** override with `make migrate-up DATABASE_URL=postgres://...`.
 
 ---
 
@@ -139,7 +137,7 @@ Compose defines:
 
 - **postgres** — PostgreSQL 16, exposed on `5432`
 - **redis** — Redis 7, exposed on `6379`
-- **migrate** — runs `migrate up` once Postgres is healthy, then exits
+- **migrate** — runs SQL scripts in `/migrations` via `golang-migrate` once Postgres is healthy, then exits
 - **api** — builds from the repo `Dockerfile`, listens on `8080`, waits for **migrate** and **redis**
 
 Bring everything up (build API image and start):
@@ -171,7 +169,7 @@ Generate a new slice (snake_case name):
 make feature name=invoice_line
 ```
 
-The script adds files under `internal/domain`, `internal/ports`, `internal/application/<name>`, Postgres adapter, HTTP DTO/handler/routes, and extends `routes.HTTPHandlers`, route registration, and `cmd/api/main.go` wiring. Run `go build ./...` afterward.
+The script adds files under `internal/domain`, `internal/ports`, `internal/application/<name>`, GORM Postgres adapter, HTTP DTO/handler/routes, and extends `routes.HTTPHandlers`, route registration, and `internal/app/bootstrap.go` wiring. Run `go build ./...` afterward.
 
 ---
 

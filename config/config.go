@@ -30,7 +30,7 @@ type Postgres struct {
 	MaxConnLifetime time.Duration
 }
 
-// DSN returns a PostgreSQL connection string for pgx.
+// DSN returns a PostgreSQL connection string.
 func (p Postgres) DSN() string {
 	return fmt.Sprintf(
 		"postgres://%s:%s@%s:%s/%s?sslmode=%s",

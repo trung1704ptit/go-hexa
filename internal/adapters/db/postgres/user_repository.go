@@ -4,35 +4,47 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"go-hexa/internal/domain"
 	"go-hexa/internal/ports"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"gorm.io/gorm"
 )
 
 // UserRepository implements ports.UserRepository using PostgreSQL.
 type UserRepository struct {
-	pool *pgxpool.Pool
+	db *gorm.DB
 }
 
 // NewUserRepository constructs a UserRepository.
-func NewUserRepository(pool *pgxpool.Pool) *UserRepository {
-	return &UserRepository{pool: pool}
+func NewUserRepository(db *gorm.DB) *UserRepository {
+	return &UserRepository{db: db}
 }
 
 var _ ports.UserRepository = (*UserRepository)(nil)
 
+type userRecord struct {
+	ID        uuid.UUID `gorm:"type:uuid;primaryKey"`
+	Email     string    `gorm:"type:text;not null;uniqueIndex"`
+	Name      string    `gorm:"type:text;not null"`
+	CreatedAt time.Time `gorm:"type:timestamptz;not null"`
+	UpdatedAt time.Time `gorm:"type:timestamptz;not null"`
+}
+
+func (userRecord) TableName() string { return "users" }
+
 // Create inserts a new user.
 func (r *UserRepository) Create(ctx context.Context, u *domain.User) error {
-	const q = `
-		INSERT INTO users (id, email, name, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5)
-	`
-	_, err := r.pool.Exec(ctx, q, u.ID, u.Email, u.Name, u.CreatedAt, u.UpdatedAt)
-	if err != nil {
+	rec := userRecord{
+		ID:        u.ID,
+		Email:     u.Email,
+		Name:      u.Name,
+		CreatedAt: u.CreatedAt,
+		UpdatedAt: u.UpdatedAt,
+	}
+	if err := r.db.WithContext(ctx).Create(&rec).Error; err != nil {
 		return fmt.Errorf("insert user: %w", err)
 	}
 	return nil
@@ -40,44 +52,42 @@ func (r *UserRepository) Create(ctx context.Context, u *domain.User) error {
 
 // GetByID loads a user by primary key.
 func (r *UserRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.User, error) {
-	const q = `
-		SELECT id, email, name, created_at, updated_at
-		FROM users WHERE id = $1
-	`
-	var u domain.User
-	err := r.pool.QueryRow(ctx, q, id).Scan(
-		&u.ID, &u.Email, &u.Name, &u.CreatedAt, &u.UpdatedAt,
-	)
-	if errors.Is(err, pgx.ErrNoRows) {
+	var rec userRecord
+	err := r.db.WithContext(ctx).First(&rec, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, fmt.Errorf("get user: %w", ports.ErrNotFound)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get user: %w", err)
 	}
-	return &u, nil
+	return &domain.User{
+		ID:        rec.ID,
+		Email:     rec.Email,
+		Name:      rec.Name,
+		CreatedAt: rec.CreatedAt,
+		UpdatedAt: rec.UpdatedAt,
+	}, nil
 }
 
 // List returns users with pagination.
 func (r *UserRepository) List(ctx context.Context, limit, offset int) ([]domain.User, error) {
-	const q = `
-		SELECT id, email, name, created_at, updated_at
-		FROM users
-		ORDER BY created_at DESC
-		LIMIT $1 OFFSET $2
-	`
-	rows, err := r.pool.Query(ctx, q, limit, offset)
-	if err != nil {
+	var recs []userRecord
+	if err := r.db.WithContext(ctx).
+		Order("created_at DESC").
+		Limit(limit).
+		Offset(offset).
+		Find(&recs).Error; err != nil {
 		return nil, fmt.Errorf("list users: %w", err)
 	}
-	defer rows.Close()
-
-	var out []domain.User
-	for rows.Next() {
-		var u domain.User
-		if err := rows.Scan(&u.ID, &u.Email, &u.Name, &u.CreatedAt, &u.UpdatedAt); err != nil {
-			return nil, fmt.Errorf("scan user: %w", err)
-		}
-		out = append(out, u)
+	out := make([]domain.User, 0, len(recs))
+	for i := range recs {
+		out = append(out, domain.User{
+			ID:        recs[i].ID,
+			Email:     recs[i].Email,
+			Name:      recs[i].Name,
+			CreatedAt: recs[i].CreatedAt,
+			UpdatedAt: recs[i].UpdatedAt,
+		})
 	}
-	return out, rows.Err()
+	return out, nil
 }

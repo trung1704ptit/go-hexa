@@ -2,30 +2,34 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 
 	"go-hexa/config"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
 )
 
-// NewPool creates a pgx connection pool from application config.
-func NewPool(ctx context.Context, cfg config.Postgres) (*pgxpool.Pool, error) {
-	poolCfg, err := pgxpool.ParseConfig(cfg.DSN())
+// NewDB creates a gorm DB from application config.
+func NewDB(ctx context.Context, cfg config.Postgres) (*gorm.DB, error) {
+	db, err := gorm.Open(postgres.Open(cfg.DSN()), &gorm.Config{})
 	if err != nil {
-		return nil, fmt.Errorf("parse pg config: %w", err)
+		return nil, fmt.Errorf("open gorm postgres: %w", err)
 	}
-	poolCfg.MaxConns = cfg.MaxConns
-	poolCfg.MinConns = cfg.MinConns
-	poolCfg.MaxConnLifetime = cfg.MaxConnLifetime
-
-	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
+	sqlDB, err := db.DB()
 	if err != nil {
-		return nil, fmt.Errorf("create pool: %w", err)
+		return nil, fmt.Errorf("get sql DB from gorm: %w", err)
 	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
+	configureSQLPool(sqlDB, cfg)
+	if err := sqlDB.PingContext(ctx); err != nil {
 		return nil, fmt.Errorf("ping postgres: %w", err)
 	}
-	return pool, nil
+	return db, nil
+}
+
+func configureSQLPool(sqlDB *sql.DB, cfg config.Postgres) {
+	sqlDB.SetMaxOpenConns(int(cfg.MaxConns))
+	sqlDB.SetMaxIdleConns(int(cfg.MinConns))
+	sqlDB.SetConnMaxLifetime(cfg.MaxConnLifetime)
 }

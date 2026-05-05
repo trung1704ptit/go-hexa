@@ -23,8 +23,8 @@ type UserResponse struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// FromDomain maps domain entity to API DTO.
-func UserFromDomain(u *domain.User) UserResponse {
+// ToUserResponse maps a domain user to API response DTO.
+func ToUserResponse(u *domain.User) UserResponse {
 	if u == nil {
 		return UserResponse{}
 	}
@@ -37,11 +37,11 @@ func UserFromDomain(u *domain.User) UserResponse {
 	}
 }
 
-// UsersFromDomain maps a slice of domain users to API DTOs.
-func UsersFromDomain(users []domain.User) []UserResponse {
+// ToUserResponses maps a domain user slice to API response DTOs.
+func ToUserResponses(users []domain.User) []UserResponse {
 	out := make([]UserResponse, 0, len(users))
 	for i := range users {
-		out = append(out, UserFromDomain(&users[i]))
+		out = append(out, ToUserResponse(&users[i]))
 	}
 	return out
 }

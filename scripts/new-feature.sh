@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Scaffold a vertical slice; invoked via: make feature name=<snake_name>
-# Creates domain, ports, application, postgres repo, dto, handler (+tests), routes; patches routes.go & main.go.
+# Creates domain, ports, application, postgres repo, dto, handler (+tests), routes; patches routes.go & bootstrap.go.
 # Names: ^[a-z][a-z0-9_]*$
 # routes.go: append after last *handler.*Handler field and last Register(v1, h.*).
-# main.go: append after last "xH := handler.New...Handler(...)" and last "Name: xH," in HTTPHandlers{...}.
+# bootstrap.go: append after last "xH := handler.New...Handler(...)" and last "Name: xH," in HTTPHandlers{...}.
 
 set -euo pipefail
 
@@ -55,13 +55,13 @@ insert_after_line_num() {
   mv "${file}.tmp" "$file"
 }
 
-# Add application/<pkg> import before "go-hexa/pkg/logger" if missing.
+# Add application/<pkg> import into the import block if missing.
 add_app_import_if_missing() {
   local file="$1" pkg="$2"
   grep -qF "go-hexa/internal/application/${pkg}" "$file" && return 0
   local line added=0
   while IFS= read -r line || [[ -n "$line" ]]; do
-    if [[ "$added" -eq 0 && "$line" == *'"go-hexa/pkg/logger"'* ]]; then
+    if [[ "$added" -eq 0 && "$line" == ")" ]]; then
       printf '\t"go-hexa/internal/application/%s"\n' "$pkg"
       added=1
     fi
@@ -70,7 +70,7 @@ add_app_import_if_missing() {
   mv "${file}.tmp" "$file"
 }
 
-# Patch internal/adapters/http/routes/routes.go and cmd/api/main.go.
+# Patch internal/adapters/http/routes/routes.go and internal/app/bootstrap.go.
 patch_routes_and_main() {
   local name="$1" pascal="$2" register_fn="$3"
   local camel field_line reg_line wire_lines handler_line
@@ -79,13 +79,13 @@ patch_routes_and_main() {
 
   field_line=$'\t'"${pascal} *handler.${pascal}Handler"$'\n'
   reg_line=$'\t'"${register_fn}(v1, h.${pascal})"$'\n'
-  wire_lines=$'\t'"${camel}Repo := postgres.New${pascal}Repository(pool)"$'\n'
+  wire_lines=$'\t'"${camel}Repo := postgres.New${pascal}Repository(db)"$'\n'
   wire_lines+=$'\t'"${camel}Usecase := ${name}.New${pascal}Usecase(${camel}Repo)"$'\n'
   wire_lines+=$'\t'"${camel}H := handler.New${pascal}Handler(${camel}Usecase)"$'\n'
   handler_line=$'\t\t'"${pascal}: ${camel}H,"$'\n'
 
   local routes_go="$ROOT/internal/adapters/http/routes/routes.go"
-  local main_go="$ROOT/cmd/api/main.go"
+  local main_go="$ROOT/internal/app/bootstrap.go"
 
   if ! grep -qF "${pascal} *handler.${pascal}Handler" "$routes_go"; then
     last_field_line=$(grep -nE '^[[:space:]]*[A-Za-z][a-zA-Z0-9]*[[:space:]]+\*handler\.[A-Za-z]+Handler[[:space:]]*$' "$routes_go" | tail -1 | cut -d: -f1) || true
@@ -105,15 +105,15 @@ patch_routes_and_main() {
   if ! grep -qF "${camel}Repo :=" "$main_go"; then
     # Insert HTTPHandlers field first, then repo/usecase/handler wiring (later lines first so line numbers stay valid).
     last_handler_field_line=$(grep -nE '^[[:space:]]+[A-Za-z][a-zA-Z0-9]*:[[:space:]]+[^,]+H,[[:space:]]*$' "$main_go" | tail -1 | cut -d: -f1) || true
-    [[ -n "$last_handler_field_line" ]] || die "main.go: no lines like \"\tOrder: orderH,\" in routes.HTTPHandlers{...}"
+    [[ -n "$last_handler_field_line" ]] || die "bootstrap.go: no lines like \"\tOrder: orderH,\" in routes.HTTPHandlers{...}"
     insert_after_line_num "$main_go" "$last_handler_field_line" "$handler_line"
 
     last_wire_line=$(grep -nE '^[[:space:]]*[a-z][a-zA-Z0-9]*H := handler\.New[A-Za-z]+Handler\(' "$main_go" | tail -1 | cut -d: -f1) || true
-    [[ -n "$last_wire_line" ]] || die "main.go: no lines like \"\torderH := handler.NewOrderHandler(...)\" found"
+    [[ -n "$last_wire_line" ]] || die "bootstrap.go: no lines like \"\torderH := handler.NewOrderHandler(...)\" found"
     insert_after_line_num "$main_go" "$last_wire_line" "$wire_lines"
-    echo "Updated cmd/api/main.go"
+    echo "Updated internal/app/bootstrap.go"
   else
-    echo "main.go already wires ${camel}; skipped"
+    echo "bootstrap.go already wires ${camel}; skipped"
   fi
 }
 
@@ -281,24 +281,24 @@ import (
 	"go-hexa/internal/ports"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"gorm.io/gorm"
 )
 
 // ${PASCAL}Repository implements ports.${PASCAL}Repository. Replace GetByID when migrations exist.
 type ${PASCAL}Repository struct {
-	pool *pgxpool.Pool
+	db *gorm.DB
 }
 
 // New${PASCAL}Repository constructs a ${PASCAL}Repository.
-func New${PASCAL}Repository(pool *pgxpool.Pool) *${PASCAL}Repository {
-	return &${PASCAL}Repository{pool: pool}
+func New${PASCAL}Repository(db *gorm.DB) *${PASCAL}Repository {
+	return &${PASCAL}Repository{db: db}
 }
 
 var _ ports.${PASCAL}Repository = (*${PASCAL}Repository)(nil)
 
 // GetByID is a stub until persistence is implemented.
 func (r *${PASCAL}Repository) GetByID(ctx context.Context, id uuid.UUID) (*domain.${PASCAL}, error) {
-	_ = r.pool
+	_ = r.db
 	return nil, fmt.Errorf("get ${NAME}: %w", ports.ErrNotFound)
 }
 EOF
@@ -317,8 +317,8 @@ type ${PASCAL}Response struct {
 	ID string \`json:"id"\`
 }
 
-// ${PASCAL}FromDomain maps domain entity to API DTO.
-func ${PASCAL}FromDomain(x *domain.${PASCAL}) ${PASCAL}Response {
+// To${PASCAL}Response maps domain entity to API DTO.
+func To${PASCAL}Response(x *domain.${PASCAL}) ${PASCAL}Response {
 	if x == nil {
 		return ${PASCAL}Response{}
 	}
@@ -345,15 +345,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func Test${PASCAL}FromDomain(t *testing.T) {
+func TestTo${PASCAL}Response(t *testing.T) {
 	id := uuid.New()
 	x := &domain.${PASCAL}{ID: id}
-	got := ${PASCAL}FromDomain(x)
+	got := To${PASCAL}Response(x)
 	require.Equal(t, id.String(), got.ID)
 }
 
-func Test${PASCAL}FromDomain_Nil(t *testing.T) {
-	got := ${PASCAL}FromDomain(nil)
+func TestTo${PASCAL}Response_Nil(t *testing.T) {
+	got := To${PASCAL}Response(nil)
 	require.Empty(t, got.ID)
 }
 EOF
@@ -392,7 +392,7 @@ func (h *${PASCAL}Handler) GetByID(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 		return
 	}
-	c.JSON(http.StatusOK, dto.${PASCAL}FromDomain(ent))
+	c.JSON(http.StatusOK, dto.To${PASCAL}Response(ent))
 }
 EOF
 
@@ -476,7 +476,7 @@ gofmt -w "$domain_f" "$domain_test_f" "$ports_f" "$app_f" "$app_test_f" "$pg_f" 
   "$dto_f" "$handler_f" "$handler_test_f" "$routes_f"
 
 patch_routes_and_main "$NAME" "$PASCAL" "$REGISTER_FN"
-gofmt -w "$ROOT/internal/adapters/http/routes/routes.go" "$ROOT/cmd/api/main.go"
+gofmt -w "$ROOT/internal/adapters/http/routes/routes.go" "$ROOT/internal/app/bootstrap.go"
 
 echo ""
 echo "Created feature \"$NAME\" (${PASCAL}). Run: go build ./..."
